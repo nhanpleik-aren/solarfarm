@@ -75,5 +75,21 @@
     svg.append(el('line', { x1: x(o.base), x2: x(o.base), y1: T, y2: H - 24, class: 'ref' }));
     return svg;
   }
-  root.SolarCharts = { bars, line, tornado };
+  /* Đường cong phân phối chuẩn, đánh dấu các mức Pxx. */
+  function bell(o) {
+    const W = o.width, H = 260, L = 16, R = 16, T = 48, B = 28, svg = base(o.label, W, H), min = o.mean - 3.2 * o.sd, max = o.mean + 3.2 * o.sd;
+    const x = v => L + (v - min) / (max - min) * (W - L - R), g = v => Math.exp(-0.5 * ((v - o.mean) / o.sd) ** 2), y = v => T + (1 - g(v)) * (H - T - B);
+    ticks(min, max, W < 480 ? 4 : 8).forEach(v => { if (v >= min && v <= max) svg.append(el('text', { x: x(v), y: H - 8, class: 'tick', 'text-anchor': 'middle' }, o.fmt(v))); });
+    svg.append(el('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, class: 'axis' }));
+    let d = ''; for (let i = 0; i <= 120; i++) { const v = min + (max - min) * i / 120; d += (i ? 'L' : 'M') + x(v) + ',' + y(v); }
+    svg.append(el('path', { class: 'ln', d }));
+    o.points.forEach(p => {
+      const mid = p.x === o.mean;
+      svg.append(el('line', { x1: x(p.x), x2: x(p.x), y1: y(p.x), y2: H - B, class: p.on ? 'ref' : 'axis' }), el('circle', { cx: x(p.x), cy: y(p.x), r: p.on ? 6 : 4, class: 'dot' }),
+        el('text', { x: x(p.x) - (mid ? 0 : 9), y: y(p.x) - (mid ? 12 : 4), class: p.on ? 'lab strong' : 'lab', 'text-anchor': mid ? 'middle' : 'end' }, p.name));
+      const hit = el('circle', { cx: x(p.x), cy: y(p.x), r: 16, fill: 'transparent' }); hover(hit, p.tips); svg.append(hit);
+    });
+    return svg;
+  }
+  root.SolarCharts = { bars, line, tornado, bell };
 })(window);

@@ -29,10 +29,21 @@
       n('lossPct', 'Tổn thất lưới và sạc xả pin', '%', 0, 50, { show: is('energyMode', 'yield') }),
       n('cfPct', 'Hệ số công suất, đã trừ tổn thất', '% MWac', 1, 60, { quick: true, show: is('energyMode', 'cf') }),
       n('energyNet', 'Sản lượng thương phẩm năm đầu', 'GWh', 0.01, 20000, { quick: true, show: is('energyMode', 'direct') }),
-      s('energyCase', 'Mức sản lượng để tính', [['p50', 'P50'], ['p90', 'P90']]),
-      n('p90Pct', 'P90 so với P50', '%', 50, 100),
       n('curtailPct', 'Cắt giảm công suất', '%', 0, 90),
       n('degr', 'Suy giảm hằng năm', '%/năm', 0, 5)
+    ] },
+    { id: 'unc', title: 'Sai số sản lượng (uncertainty)', fields: [
+      s('energyCase', 'Mức sản lượng để tính', [['p50', 'P50'], ['p75', 'P75'], ['p90', 'P90'], ['p95', 'P95'], ['p99', 'P99']], { quick: true, hint: 'P90 là mức có 90% khả năng đạt hoặc vượt.' }),
+      s('uncMode', 'Cách nhập sai số', [['sources', 'Từng nguồn sai số'], ['ratio', 'Tỷ lệ P90 so với P50']], { quick: true }),
+      n('p90Pct', 'P90 so với P50', '%', 50, 100, { quick: true, show: is('uncMode', 'ratio') }),
+      n('uncWeather', 'Biến động thời tiết theo năm', '%', 0, 30, { quick: true, show: is('uncMode', 'sources') }),
+      n('uncData', 'Dữ liệu bức xạ', '%', 0, 30, { quick: true, show: is('uncMode', 'sources'), hint: 'Để 0 nếu báo cáo không nêu.' }),
+      n('uncModule', 'Mô hình tấm pin', '%', 0, 30, { quick: true, show: is('uncMode', 'sources') }),
+      n('uncInv', 'Hiệu suất inverter', '%', 0, 30, { quick: true, show: is('uncMode', 'sources') }),
+      n('uncSoil', 'Bụi bẩn và mismatch', '%', 0, 30, { quick: true, show: is('uncMode', 'sources') }),
+      n('uncDegr', 'Suy giảm tấm pin', '%', 0, 30, { quick: true, show: is('uncMode', 'sources') }),
+      n('uncShift', 'Điều chỉnh P50 do khí hậu', '%', -30, 30, { show: is('uncMode', 'sources'), hint: 'Số âm làm giảm sản lượng.' }),
+      n('uncYears', 'Số năm lấy bình quân', 'năm', 1, 40, { int: true, show: is('uncMode', 'sources'), hint: '1 là xét từng năm, giống PVsyst. Nhiều năm thì biến động thời tiết bù trừ nhau.' })
     ] },
     { id: 'price', title: 'Giá bán điện (PPA)', fields: [
       n('price', 'Giá PPA năm đầu, chưa VAT', 'đ/kWh', 100, 6000, { quick: true, ceiling: true }),
@@ -169,6 +180,8 @@
         if (o) p[f.key] = o[0]; else bad.push(f.label);
       } else { const x = parseNumber(v, f); if (x === null) bad.push(f.label); else p[f.key] = x; }
     }
+    // Bản cũ chỉ có tỷ lệ P90: giữ đúng tỷ lệ đó
+    if (src && src.uncMode === undefined && src.p90Pct !== undefined) p.uncMode = 'ratio';
     // File lưu từ bản cũ chưa có ô chọn cách tính: giữ cách cũ, không báo thiếu
     const isMode = f => /Mode$/.test(f.key);
     return { project: p, bad, missing: missing.filter(f => !isMode(f) && (!f.show || f.show(p))).map(f => f.label) };

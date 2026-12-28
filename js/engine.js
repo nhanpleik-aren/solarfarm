@@ -77,6 +77,17 @@
     return { pv, inv, mount, elec, bess, install, sub: p.uSub, works, line, pm, advice, car, misc, contVol, contEsc, groups: { land, civil, equip, soft, cont: contVol + contEsc } };
   }
 
+  /* Sai số sản lượng. Các nguồn độc lập nên cộng bình phương. Biến động thời tiết giảm theo căn bậc hai
+     của số năm lấy bình quân; các sai số khác lặp lại mỗi năm nên không giảm. sigma là tỷ lệ so với P50. */
+  const Z = { p50: 0, p75: 0.67449, p90: 1.28155, p95: 1.64485, p99: 2.32635 };
+  function uncertainty(p) {
+    if (p.uncMode !== 'sources') return { sigma: (1 - p.p90Pct / 100) / Z.p90, parts: null };
+    const parts = { uncWeather: p.uncWeather / Math.sqrt(p.uncYears), uncData: p.uncData, uncModule: p.uncModule, uncInv: p.uncInv, uncSoil: p.uncSoil, uncDegr: p.uncDegr };
+    return { sigma: Math.sqrt(Object.values(parts).reduce((s, x) => s + x * x, 0)) / 100, parts };
+  }
+  /* Hệ số nhân sản lượng đầu vào để ra mức Pxx. */
+  const energyFactor = (p, level) => (p.uncMode === 'sources' ? 1 + p.uncShift / 100 : 1) * Math.max(0, 1 - Z[level] * uncertainty(p).sigma);
+
   /* Tiền thuê đất, mặt nước năm vận hành y, tỷ đồng. */
   function leaseAt(p, y) {
     const base = p.leaseMode === 'area' ? p.leaseHa * p.leaseRate / 1000 * (y <= p.leaseCutYears ? 1 - p.leaseCutPct / 100 : 1) : p.lease;
@@ -142,7 +153,7 @@
     if (p.vatMode === 'fund') { proj[nc - 1] -= vat; eq[nc - 1] -= vat; }
 
     const e1 = firstYearEnergy(p);
-    const eStart = e1 * a.ek * (1 - p.curtailPct / 100) * (p.energyCase === 'p90' ? p.p90Pct / 100 : 1);
+    const eStart = e1 * a.ek * (1 - p.curtailPct / 100) * energyFactor(p, p.energyCase);
     const omPrice = p.priceMode === 'split' ? Math.min(p.price, e1 > 0 ? p.priceOmPct / 100 * total / e1 * 1000 : 0) : 0;
     const f = Math.round(p.payFreq), grace = Math.min(p.grace, p.tenor - 1), nPay = (p.tenor - grace) * f, rp = r / f;
     const annuity = rp > 0 ? debt0 * rp / (1 - Math.pow(1 + rp, -nPay)) : debt0 / nPay;
@@ -259,6 +270,7 @@
     invYear: 10, invPct: 8, invEsc: 1, bessYear: 13, bessUnit: 3.9, decom: 0, arDays: 0,
     depYears: 25, taxPref: 10, taxPrefYears: 15, taxStd: 20, taxFree: 4, taxHalf: 9, lossYears: 5, taxBasis: 'levered',
     discProj: 9, discEq: 12, fx: 26400,
+    uncMode: 'sources', uncWeather: 5, uncData: 0, uncModule: 1, uncInv: 0.5, uncSoil: 1, uncDegr: 1, uncShift: 0, uncYears: 1,
     cfPct: 19.5, uPv: 3.2, uInv: 1.3, uMount: 3, uElec: 0.9, uBess: 4.5, instPct: 6, uSub: 45, uCivil: 1.2, lineKm: 5, uLine: 8, landHa: 0, uLand: 0,
     pmPct: 1.5, tvPct: 3, carPct: 0.3, miscPct: 0.5, contVolPct: 5, contEscPct: 2, stepPct: 60,
     insMode: 'fixed', leaseMode: 'total', leaseHa: 60, leaseRate: 10, leaseCutPct: 0, leaseCutYears: 0,
@@ -266,5 +278,5 @@
     legalPlan: 'na', legalSite: 'na', legalGrid: 'na', legalEnv: 'na', legalPpa: 'na'
   };
 
-  return { CEILING, DEFAULTS, ceilingPrice, npv, irr, run, solve, firstYearEnergy, capex, buildUp, leaseAt, averageTaxRate, projectDiscount };
+  return { CEILING, DEFAULTS, ceilingPrice, npv, irr, run, solve, firstYearEnergy, capex, buildUp, leaseAt, uncertainty, energyFactor, averageTaxRate, projectDiscount };
 });

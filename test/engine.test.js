@@ -60,3 +60,14 @@ test('file lưu từ bản cũ vẫn nạp được, không báo thiếu ô mớ
   delete old.uPv; delete old.cfPct; delete old.stepPct;
   assert.deepStrictEqual(F.sanitize(old, E.DEFAULTS).missing, []);
 });
+test('sai số sản lượng: cộng bình phương, P90, bình quân nhiều năm', () => {
+  const p = D({ uncWeather: 3, uncData: 4, uncModule: 0, uncInv: 0, uncSoil: 0, uncDegr: 0, uncShift: 0, uncYears: 1, degr: 0 });
+  near(E.uncertainty(p).sigma, 0.05); near(E.energyFactor(p, 'p90'), 1 - 1.28155 * 0.05); assert.strictEqual(E.energyFactor(p, 'p50'), 1);
+  near(E.uncertainty(D({ uncWeather: 6, uncData: 4, uncModule: 0, uncInv: 0, uncSoil: 0, uncDegr: 0, uncYears: 4 })).sigma, 0.05);
+  near(E.energyFactor(D({ uncMode: 'ratio', p90Pct: 93 }), 'p90'), 0.93);
+  const irr = k => E.run(D({ energyCase: k })).irrEq; assert.ok(irr('p50') > irr('p75') && irr('p75') > irr('p90') && irr('p90') > irr('p95') && irr('p95') > irr('p99'));
+});
+test('file bản cũ giữ tỷ lệ P90 đã lưu', () => {
+  const old = Object.assign({}, E.DEFAULTS, { p90Pct: 91 }); for (const k in old) if (k.startsWith('unc')) delete old[k];
+  const r = F.sanitize(old, E.DEFAULTS); assert.strictEqual(r.project.uncMode, 'ratio'); assert.strictEqual(r.project.p90Pct, 91); assert.deepStrictEqual(r.missing, []);
+});

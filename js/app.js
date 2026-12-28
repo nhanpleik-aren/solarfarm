@@ -75,7 +75,7 @@
   }
 
   // ---- Ô nhập ----
-  const openGroups = new Set(['project', 'energy', 'price', 'capex', 'debt', 'opex']);
+  const openGroups = new Set(['project', 'energy', 'unc', 'price', 'capex', 'debt', 'opex']);
   function hintFor(f, p) { return f.ceiling ? `Giá trần 2026 cho loại này: ${num(E.ceilingPrice(p), 2)} đ/kWh.` : f.hint; }
   function renderForm() {
     const p = P(), form = $('form'); form.replaceChildren();
@@ -123,7 +123,7 @@
     const zero = []; if (!E.leaseAt(p, p.life)) zero.push(p.type === 'floating' ? 'thuê mặt nước' : 'thuê đất'); if (!p.decom) zero.push('tháo dỡ'); if (p.bess === 'yes' && (!p.bessYear || !p.bessUnit)) zero.push('thay pin lưu trữ');
     if (zero.length) add('Đang để bằng 0: ' + zero.join(', ') + '.');
     if (p.conYears > 1) { const s = p.con1 + p.con2 + (p.conYears > 2 ? p.con3 : 0); if (Math.abs(s - 100) > 0.01) add(`Tổng tỷ lệ giải ngân đang là ${inputText(s)}%. App tự quy về 100%.`); }
-    if (p.energyCase === 'p90') add('Đang tính theo sản lượng P90.');
+    if (p.energyCase !== 'p50') add(`Đang tính theo sản lượng ${p.energyCase.toUpperCase()}, bằng ${num(E.energyFactor(p, p.energyCase) / E.energyFactor(p, 'p50') * 100, 1)}% P50.`);
     return out;
   }
   function kpi(label, value, sub, big) { return h('div', { class: 'kpi' + (big ? ' big' : '') }, h('span', { class: 'kl' }, label), h('strong', {}, value), h('span', { class: 'ks' }, sub || '')); }
@@ -140,10 +140,10 @@
     $('notes').replaceChildren(ns.length ? h('details', { open: true }, h('summary', {}, 'Điểm cần xem'), h('ul', {}, ns.map(t => h('li', {}, t)))) : '');
     renderView(p, r);
   }
-  const VIEWS = [['overview', 'Tổng quan'], ['basis', 'Đầu vào tính ra'], ['cash', 'Dòng tiền'], ['sens', 'Độ nhạy'], ['seek', 'Tìm ngược'], ['compare', 'So sánh dự án'], ['method', 'Cách tính']];
+  const VIEWS = [['overview', 'Tổng quan'], ['basis', 'Đầu vào tính ra'], ['prob', 'P50 – P90'], ['cash', 'Dòng tiền'], ['sens', 'Độ nhạy'], ['seek', 'Tìm ngược'], ['compare', 'So sánh dự án'], ['method', 'Cách tính']];
   function renderView(p, r) {
     $('views').replaceChildren(...VIEWS.map(v => h('button', { type: 'button', 'aria-pressed': S.view === v[0], onclick: () => { S.view = v[0]; renderResults(); } }, v[1])));
-    $('view').replaceChildren(...({ overview, basis, cash, sens, seek, compare, method })[S.view](p, r).filter(Boolean));
+    $('view').replaceChildren(...({ overview, basis, prob, cash, sens, seek, compare, method })[S.view](p, r).filter(Boolean));
   }
   const width = () => Math.max(300, Math.min(900, $('view').clientWidth - 34));
   const card = (title, sub, ...kids) => h('section', { class: 'card' }, h('h3', {}, title), sub ? h('p', { class: 'sub' }, sub) : null, ...kids);
@@ -162,6 +162,20 @@
       h('p', { class: 'sub' }, `Chưa gồm khoảng ${num(r.vat, 1)} tỷ đồng thuế GTGT đầu vào phải ứng trước khi được hoàn.`)),
       card('Cả đời dự án', null, table(['Khoản mục', 'Tỷ đồng', 'Triệu USD'], [['Doanh thu', 'revenue'], ['O&M', 'om'], ['Bảo hiểm, thuê đất, khác', 'other'], ['Lãi vay khi vận hành', 'interest'], ['Thuế TNDN', 'tax']].map(x => tr(x[0], m(r.totals[x[1]]).slice(0, 2)))))
     ];
+  }
+  function prob(p) {
+    const u = E.uncertainty(p), LV = ['p50', 'p75', 'p90', 'p95', 'p99'], out = [];
+    const rs = LV.map(k => ({ k, name: k.toUpperCase(), r: E.run(Object.assign({}, p, { energyCase: k })) })), mean = rs[0].r.rows[0].energy;
+    out.push(card('Hiệu quả theo từng mức sản lượng', `Sai số tổng ${num(u.sigma * 100, 2)}%, tương đương ${num(u.sigma * mean, 2)} GWh. Dòng in đậm là mức đang dùng để tính.`,
+      table(['Mức', 'Sản lượng năm đầu (GWh)', 'IRR vốn chủ', 'IRR dự án', 'DSCR thấp nhất', 'NPV vốn chủ (tỷ đồng)'], rs.map(x => tr(x.name, [num(x.r.rows[0].energy, 2), pct(x.r.irrEq), pct(x.r.irrProj), x2(x.r.dscrMin), num(x.r.npvEq, 1)], x.k === p.energyCase)))));
+    if (u.sigma > 0) out.push(card('Phân bố sản lượng năm đầu', 'Đường cong phân phối chuẩn. Càng rộng thì sản lượng càng khó đoán.', C.bell({ width: width(), label: 'Phân bố xác suất sản lượng năm đầu', mean, sd: u.sigma * mean, fmt: v => num(v, 0),
+      points: ['p50', 'p90', 'p95'].concat(['p75', 'p99'].includes(p.energyCase) ? [p.energyCase] : []).map(k => { const x = rs.find(q => q.k === k), e = x.r.rows[0].energy; return { x: e, name: x.name, on: k === p.energyCase, tips: [x.name + ': ' + num(e, 2) + ' GWh', 'IRR vốn chủ: ' + pct(x.r.irrEq), 'DSCR thấp nhất: ' + x2(x.r.dscrMin)] }; }) })));
+    if (u.parts) {
+      const sum = Object.values(u.parts).reduce((s, x) => s + x * x, 0);
+      out.push(card('Nguồn sai số nào lớn nhất', 'Sai số tổng bằng căn bậc hai của tổng bình phương.' + (p.uncYears > 1 ? ` Biến động thời tiết đã chia cho căn bậc hai của ${p.uncYears} năm.` : ''),
+        table(['Nguồn', 'Sai số', 'Tỷ trọng trong sai số tổng'], Object.keys(u.parts).sort((a, b) => u.parts[b] - u.parts[a]).map(k => tr(F.BY[k].label, [num(u.parts[k], 2) + '%', sum ? num(u.parts[k] ** 2 / sum * 100, 1) + '%' : '0%'])).concat(tr('Tổng', [num(u.sigma * 100, 2) + '%', '100%'], true)))));
+    }
+    return out;
   }
   // Các số app tự tính từ ô nhập, kèm cách tính, để người dùng đối chiếu với dự toán
   function basis(p, r) {
@@ -236,6 +250,7 @@
   function method() {
     const li = a => h('ul', {}, a.map(t => h('li', {}, t)));
     return [card('Cách tính', null, h('h4', {}, 'Doanh thu'), li(['Doanh thu bằng sản lượng thương phẩm nhân giá PPA. Sản lượng giảm dần theo tỷ lệ suy giảm.', 'Khi chọn “Chỉ trượt phần O&M”, phần O&M trong giá bằng tỷ lệ phần trăm tổng vốn chia cho sản lượng năm đầu. Phần còn lại của giá giữ nguyên suốt PPA.']),
+      h('h4', {}, 'Sai số sản lượng'), li(['Các nguồn sai số coi như độc lập, cộng bình phương rồi lấy căn, theo phân phối chuẩn. P90 bằng P50 trừ 1,28 lần sai số tổng.', 'Mức Pxx áp dụng cho mọi năm vận hành. Khi để 1 năm bình quân, IRR ở P90 là trường hợp thận trọng, vì ít khi năm nào cũng kém.', 'Phần giá O&M trong PPA vẫn tính theo sản lượng P50 của hợp đồng.']),
       h('h4', {}, 'Vốn và nợ vay'), li(['Lãi vay xây dựng tính trên dư nợ bình quân từng năm và nhập vào vốn. Vốn vay và vốn chủ giải ngân cùng tỷ lệ.', 'Khi chọn “Khối lượng và đơn giá”, dự phòng gồm phần khối lượng phát sinh và phần trượt giá theo từng năm giải ngân. Xem chi tiết ở phần “Đầu vào tính ra”.', 'Khi khấu hao tách nhóm, chi phí chung, dự phòng và lãi vay xây dựng chia theo giá trị thiết bị và xây dựng.', 'DSCR bằng tiền sẵn trả nợ sau thuế chia cho gốc và lãi phải trả trong năm. Chi phí thay thiết bị không nằm trong DSCR nhưng có trong dòng tiền.']),
       h('h4', {}, 'Thuế'), li(['Mặc định theo Luật Thuế thu nhập doanh nghiệp 67/2025/QH15: 10% trong 15 năm, miễn 4 năm, giảm 50% trong 9 năm tiếp theo, sau đó 20%. Dự án cần đủ điều kiện hưởng ưu đãi.', 'Miễn, giảm tính từ năm đầu có thu nhập chịu thuế, chậm nhất từ năm thứ tư có doanh thu. Lỗ được chuyển tối đa 5 năm.']),
       h('h4', {}, 'Chỉ tiêu'), li(['NPV quy về năm xây dựng đầu tiên. IRR tính trên dòng tiền năm, sau thuế.', 'LCOE là giá trị hiện tại của vốn và chi phí chia cho giá trị hiện tại của sản lượng, dùng chiết khấu dự án, chưa gồm thuế.', 'USD chỉ là số quy đổi theo tỷ giá đã nhập. App chưa tính rủi ro tỷ giá của khoản vay ngoại tệ.']),
