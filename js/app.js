@@ -120,7 +120,7 @@
     if (p.bess === 'yes' && (p.bessMw < 0.1 * p.mwac - 1e-9 || p.bessMwh < 2 * p.bessMw - 1e-9)) add('Pin lưu trữ nhỏ hơn mức dùng để lập khung giá có pin (tối thiểu 10% công suất, 2 giờ).');
     if (p.life > p.ppaYears) add(`Dự án chạy lâu hơn PPA ${p.life - p.ppaYears} năm. Doanh thu các năm này tính bằng ${inputText(p.postPct)}% giá cuối PPA.`);
     if (p.ppaYears > 20) add('Thông tư 12/2025 tính giá điện mặt trời theo đời kinh tế 20 năm. PPA dài hơn cần được bên mua chấp thuận.');
-    const zero = []; if (!p.lease) zero.push(p.type === 'floating' ? 'thuê mặt nước' : 'thuê đất'); if (!p.decom) zero.push('tháo dỡ'); if (p.bess === 'yes' && (!p.bessYear || !p.bessUnit)) zero.push('thay pin lưu trữ');
+    const zero = []; if (!E.leaseAt(p, p.life)) zero.push(p.type === 'floating' ? 'thuê mặt nước' : 'thuê đất'); if (!p.decom) zero.push('tháo dỡ'); if (p.bess === 'yes' && (!p.bessYear || !p.bessUnit)) zero.push('thay pin lưu trữ');
     if (zero.length) add('Đang để bằng 0: ' + zero.join(', ') + '.');
     if (p.conYears > 1) { const s = p.con1 + p.con2 + (p.conYears > 2 ? p.con3 : 0); if (Math.abs(s - 100) > 0.01) add(`Tổng tỷ lệ giải ngân đang là ${inputText(s)}%. App tự quy về 100%.`); }
     if (p.energyCase === 'p90') add('Đang tính theo sản lượng P90.');
@@ -134,16 +134,16 @@
       kpi('IRR vốn chủ', pct(r.irrEq), 'sau thuế', true), kpi('IRR dự án', pct(r.irrProj), 'sau thuế', true),
       kpi('DSCR thấp nhất', x2(r.dscrMin), r.dscrAvg === null ? 'không vay' : 'bình quân ' + x2(r.dscrAvg), true),
       kpi('Hoàn vốn chủ', r.paybackEq === null ? 'Chưa hoàn' : num(r.paybackEq, 1) + ' năm', 'tính từ khi vận hành', true),
-      kpi('NPV vốn chủ', num(r.npvEq, 1) + ' tỷ đồng', usd(r.npvEq, p) + `, chiết khấu ${inputText(p.discEq)}%`), kpi('NPV dự án', num(r.npvProj, 1) + ' tỷ đồng', usd(r.npvProj, p) + `, chiết khấu ${inputText(p.discProj)}%`),
+      kpi('NPV vốn chủ', num(r.npvEq, 1) + ' tỷ đồng', usd(r.npvEq, p) + `, chiết khấu ${inputText(p.discEq)}%`), kpi('NPV dự án', num(r.npvProj, 1) + ' tỷ đồng', usd(r.npvProj, p) + `, chiết khấu ${num(r.discProj, 2)}%`),
       kpi('Tổng vốn đầu tư', num(r.total, 1) + ' tỷ đồng', usd(r.total, p)), kpi('Giá thành điện (LCOE)', num(r.lcoe, 0) + ' đ/kWh', '≈ ' + num(r.lcoe / p.fx * 100, 2) + ' US cent, chưa thuế'));
     const ns = notes(p, r);
     $('notes').replaceChildren(ns.length ? h('details', { open: true }, h('summary', {}, 'Điểm cần xem'), h('ul', {}, ns.map(t => h('li', {}, t)))) : '');
     renderView(p, r);
   }
-  const VIEWS = [['overview', 'Tổng quan'], ['cash', 'Dòng tiền'], ['sens', 'Độ nhạy'], ['seek', 'Tìm ngược'], ['compare', 'So sánh dự án'], ['method', 'Cách tính']];
+  const VIEWS = [['overview', 'Tổng quan'], ['basis', 'Đầu vào tính ra'], ['cash', 'Dòng tiền'], ['sens', 'Độ nhạy'], ['seek', 'Tìm ngược'], ['compare', 'So sánh dự án'], ['method', 'Cách tính']];
   function renderView(p, r) {
     $('views').replaceChildren(...VIEWS.map(v => h('button', { type: 'button', 'aria-pressed': S.view === v[0], onclick: () => { S.view = v[0]; renderResults(); } }, v[1])));
-    $('view').replaceChildren(...({ overview, cash, sens, seek, compare, method })[S.view](p, r).filter(Boolean));
+    $('view').replaceChildren(...({ overview, basis, cash, sens, seek, compare, method })[S.view](p, r).filter(Boolean));
   }
   const width = () => Math.max(300, Math.min(900, $('view').clientWidth - 34));
   const card = (title, sub, ...kids) => h('section', { class: 'card' }, h('h3', {}, title), sub ? h('p', { class: 'sub' }, sub) : null, ...kids);
@@ -162,6 +162,37 @@
       h('p', { class: 'sub' }, `Chưa gồm khoảng ${num(r.vat, 1)} tỷ đồng thuế GTGT đầu vào phải ứng trước khi được hoàn.`)),
       card('Cả đời dự án', null, table(['Khoản mục', 'Tỷ đồng', 'Triệu USD'], [['Doanh thu', 'revenue'], ['O&M', 'om'], ['Bảo hiểm, thuê đất, khác', 'other'], ['Lãi vay khi vận hành', 'interest'], ['Thuế TNDN', 'tax']].map(x => tr(x[0], m(r.totals[x[1]]).slice(0, 2)))))
     ];
+  }
+  // Các số app tự tính từ ô nhập, kèm cách tính, để người dùng đối chiếu với dự toán
+  function basis(p, r) {
+    const i = inputText, t = v => num(v, 1), line = (name, how, v, strong) => h('tr', { class: strong ? 'strong' : '' }, h('th', { scope: 'row' }, name), h('td', { class: 'how' }, how), h('td', {}, v));
+    const heads = ['Khoản mục', 'Cách tính', 'Kết quả'], out = [], c = r.capex;
+    if (p.capexMode === 'build') {
+      const b = E.buildUp(p), sh = r.spend.map((x, k) => `${r.firstYear + k}: ${num(x * 100, 0)}%`).join(', '), xt = 'XD+TB';
+      out.push(card('Vốn đầu tư từ khối lượng và đơn giá', 'Tỷ đồng, chưa thuế GTGT.', table(heads, [
+        line('Tấm pin', `${i(p.mwp)} MWp × ${i(p.uPv)}`, t(b.pv)), line('Inverter, trạm hợp bộ', `${i(p.mwac)} MWac × ${i(p.uInv)}`, t(b.inv)),
+        line('Khung đỡ hoặc phao, neo', `${i(p.mwp)} MWp × ${i(p.uMount)}`, t(b.mount)), line('Cáp, điện, điều khiển, PCCC', `${i(p.mwp)} MWp × ${i(p.uElec)}`, t(b.elec)),
+        p.bess === 'yes' ? line('Pin lưu trữ', `${i(p.bessMwh)} MWh × ${i(p.uBess)}`, t(b.bess)) : null, line('Vận chuyển, lắp đặt, thí nghiệm', `${i(p.instPct)}% các khoản trên`, t(b.install)), line('Trạm biến áp, ngăn lộ', 'nhập trực tiếp', t(b.sub)),
+        line('Cộng thiết bị (TB)', '', t(c.equip), true),
+        line('Móng, đường, nhà điều hành', `${i(p.mwp)} MWp × ${i(p.uCivil)}`, t(b.works)), line('Đường dây đấu nối', `${i(p.lineKm)} km × ${i(p.uLine)}`, t(b.line)), line('Cộng xây dựng (XD)', '', t(c.civil), true),
+        line('Bồi thường, hỗ trợ', `${i(p.landHa)} ha × ${i(p.uLand)}`, t(c.land)), line('Quản lý dự án', `${i(p.pmPct)}% ${xt}`, t(b.pm)), line('Tư vấn, khảo sát', `${i(p.tvPct)}% ${xt}`, t(b.advice)),
+        line('Bảo hiểm khi xây dựng', `${i(p.carPct)}% ${xt}`, t(b.car)), line('Chi phí khác', `${i(p.miscPct)}% ${xt}`, t(b.misc)),
+        line('Dự phòng khối lượng', `${i(p.contVolPct)}% tổng các khoản trên`, t(b.contVol)), line('Dự phòng trượt giá', `${i(p.contEscPct)}%/năm từ ${p.costBase}, giải ngân ${sh}`, t(b.contEsc)),
+        line('Lãi vay trong xây dựng', p.idcOn === 'yes' ? `${i(p.rate)}%/năm trên dư nợ bình quân` : 'không tính', t(r.idc)), line('Tổng vốn đầu tư', `bằng ${num(r.total / p.mwp, 2)} tỷ đồng/MWp`, t(r.total), true)], 'basis')));
+    }
+    const lease = E.leaseAt(p, 1), tax = E.averageTaxRate(p), first = r.rows[0], paid = r.rows.filter(x => x.principal > 0);
+    out.push(card('Các đầu vào khác', null, table(heads, [
+      line('Sản lượng thương phẩm năm đầu, P50', { yield: `${i(p.mwp)} MWp × ${i(p.yieldP50)} kWh/kWp × (1 − ${i(p.lossPct)}%)`, cf: `8.760 giờ × ${i(p.mwac)} MWac × ${i(p.cfPct)}%`, direct: 'nhập trực tiếp' }[p.energyMode], num(r.e1, 2) + ' GWh'),
+      line('Hệ số công suất tương ứng', 'sản lượng ÷ (8.760 giờ × MWac)', num(r.e1 / (8.76 * p.mwac) * 100, 1) + '%'),
+      p.priceMode === 'split' ? line('Phần O&M trong giá', `${i(p.priceOmPct)}% tổng vốn ÷ sản lượng năm đầu`, num(r.omPrice, 1) + ' đ/kWh') : null, p.priceMode === 'split' ? line('Phần giá cố định', 'giá PPA trừ phần O&M', num(p.price - r.omPrice, 1) + ' đ/kWh') : null,
+      line('O&M năm đầu', `${i(p.omPct)}% × XD+TB, trượt ${i(p.omEsc)}%/năm từ ${p.costBase}`, t(first.om) + ' tỷ đồng'),
+      line('Thuê đất, mặt nước năm đầu', p.leaseMode === 'area' ? `${i(p.leaseHa)} ha × ${i(p.leaseRate)} triệu đồng${p.leaseCutYears ? `, giảm ${i(p.leaseCutPct)}% trong ${p.leaseCutYears} năm` : ''}` : 'nhập trực tiếp', num(lease, 2) + ' tỷ đồng'),
+      line('Bảo hiểm tài sản năm đầu', `${i(p.insPct)}% ${p.insMode === 'net' ? 'giá trị còn lại, giảm dần' : 'XD+TB'}`, num(p.insPct / 100 * (p.insMode === 'net' ? r.total : c.civil + c.equip), 2) + ' tỷ đồng'),
+      line('Khấu hao năm đầu', p.depMode === 'group' ? `thiết bị ${p.depEquip} năm, xây dựng ${p.depCivil} năm, bồi thường ${p.depLand} năm` : `tổng vốn ÷ ${p.depYears} năm`, t(first.dep) + ' tỷ đồng'),
+      paid.length ? line('Trả gốc năm đầu và năm cuối', { equal: 'gốc đều', annuity: 'gốc và lãi đều', step: `tăng dần, năm đầu ${i(p.stepPct)}% mức bình quân` }[p.repay], `${t(paid[0].principal)} và ${t(paid[paid.length - 1].principal)} tỷ đồng`) : null,
+      line('Thuế suất bình quân', 'theo lịch ưu đãi, chia cho số năm vận hành', num(tax * 100, 2) + '%'),
+      line('Chiết khấu dự án', p.discMode === 'wacc' ? `${i(100 - p.debtPct)}% × ${i(p.discEq)}% + ${i(p.debtPct)}% × ${i(p.rate)}% × (1 − ${num(tax * 100, 2)}%)` : 'nhập trực tiếp', num(r.discProj, 2) + '%')], 'basis')));
+    return out;
   }
   function cash(p, r) {
     const T = window.SolarTable(r), isUsd = S.money === 'usd';
@@ -205,7 +236,7 @@
   function method() {
     const li = a => h('ul', {}, a.map(t => h('li', {}, t)));
     return [card('Cách tính', null, h('h4', {}, 'Doanh thu'), li(['Doanh thu bằng sản lượng thương phẩm nhân giá PPA. Sản lượng giảm dần theo tỷ lệ suy giảm.', 'Khi chọn “Chỉ trượt phần O&M”, phần O&M trong giá bằng tỷ lệ phần trăm tổng vốn chia cho sản lượng năm đầu. Phần còn lại của giá giữ nguyên suốt PPA.']),
-      h('h4', {}, 'Vốn và nợ vay'), li(['Lãi vay xây dựng tính trên dư nợ bình quân từng năm và nhập vào vốn. Vốn vay và vốn chủ giải ngân cùng tỷ lệ.', 'DSCR bằng tiền sẵn trả nợ sau thuế chia cho gốc và lãi phải trả trong năm. Chi phí thay thiết bị không nằm trong DSCR nhưng có trong dòng tiền.']),
+      h('h4', {}, 'Vốn và nợ vay'), li(['Lãi vay xây dựng tính trên dư nợ bình quân từng năm và nhập vào vốn. Vốn vay và vốn chủ giải ngân cùng tỷ lệ.', 'Khi chọn “Khối lượng và đơn giá”, dự phòng gồm phần khối lượng phát sinh và phần trượt giá theo từng năm giải ngân. Xem chi tiết ở phần “Đầu vào tính ra”.', 'Khi khấu hao tách nhóm, chi phí chung, dự phòng và lãi vay xây dựng chia theo giá trị thiết bị và xây dựng.', 'DSCR bằng tiền sẵn trả nợ sau thuế chia cho gốc và lãi phải trả trong năm. Chi phí thay thiết bị không nằm trong DSCR nhưng có trong dòng tiền.']),
       h('h4', {}, 'Thuế'), li(['Mặc định theo Luật Thuế thu nhập doanh nghiệp 67/2025/QH15: 10% trong 15 năm, miễn 4 năm, giảm 50% trong 9 năm tiếp theo, sau đó 20%. Dự án cần đủ điều kiện hưởng ưu đãi.', 'Miễn, giảm tính từ năm đầu có thu nhập chịu thuế, chậm nhất từ năm thứ tư có doanh thu. Lỗ được chuyển tối đa 5 năm.']),
       h('h4', {}, 'Chỉ tiêu'), li(['NPV quy về năm xây dựng đầu tiên. IRR tính trên dòng tiền năm, sau thuế.', 'LCOE là giá trị hiện tại của vốn và chi phí chia cho giá trị hiện tại của sản lượng, dùng chiết khấu dự án, chưa gồm thuế.', 'USD chỉ là số quy đổi theo tỷ giá đã nhập. App chưa tính rủi ro tỷ giá của khoản vay ngoại tệ.']),
       h('h4', {}, 'Căn cứ và ngày cập nhật'), li(['Giá trần: Quyết định 2946/QĐ-BCT ngày 05/11/2026, chưa gồm thuế GTGT.', 'Cơ cấu giá PPA: Thông tư 12/2025/TT-BCT, đã sửa đổi bởi Thông tư 54/2025/TT-BCT.', 'Quy định cập nhật đến ngày 28/12/2026. Khi có văn bản mới, cần sửa lại ô tương ứng.', 'Dự án mẫu dùng số giả định, không phải dự án thật.']))];

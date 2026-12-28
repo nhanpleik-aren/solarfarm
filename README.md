@@ -3,6 +3,7 @@
 Trang web tính sơ bộ hiệu quả đầu tư nhà máy điện mặt trời nối lưới (mặt đất hoặc nổi trên mặt nước), bán điện theo hợp đồng PPA.
 
 - Kết quả: IRR, NPV, DSCR, LLCR, LCOE, thời gian hoàn vốn, dòng tiền từng năm, độ nhạy, tìm ngược giá PPA và so sánh nhiều dự án.
+- Đầu vào có thể nhập thẳng hoặc để app tính: vốn từ khối lượng và đơn giá, dự phòng trượt giá, sản lượng từ hệ số công suất, tiền thuê theo diện tích, khấu hao theo nhóm tài sản, WACC. Phần "Đầu vào tính ra" ghi rõ cách tính từng số.
 - Tính bằng VND, hiển thị thêm USD theo tỷ giá nhập vào.
 - Số liệu chỉ lưu trong trình duyệt và trong file người dùng tự tải về. Trang không gửi dữ liệu ra ngoài.
 - Dự án mẫu dùng số giả định.

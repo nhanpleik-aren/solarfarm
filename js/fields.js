@@ -24,9 +24,10 @@
       n('life', 'Thời gian vận hành', 'năm', 5, 40, { quick: true, int: true })
     ] },
     { id: 'energy', title: 'Sản lượng', fields: [
-      s('energyMode', 'Cách nhập', [['yield', 'Từ sản lượng riêng'], ['direct', 'Nhập GWh năm đầu']], { quick: true }),
+      s('energyMode', 'Cách nhập', [['yield', 'Từ sản lượng riêng'], ['cf', 'Từ hệ số công suất'], ['direct', 'Nhập GWh năm đầu']], { quick: true }),
       n('yieldP50', 'Sản lượng riêng P50', 'kWh/kWp', 500, 2500, { quick: true, show: is('energyMode', 'yield'), hint: 'Lấy từ báo cáo PVsyst.' }),
       n('lossPct', 'Tổn thất lưới và sạc xả pin', '%', 0, 50, { show: is('energyMode', 'yield') }),
+      n('cfPct', 'Hệ số công suất, đã trừ tổn thất', '% MWac', 1, 60, { quick: true, show: is('energyMode', 'cf') }),
       n('energyNet', 'Sản lượng thương phẩm năm đầu', 'GWh', 0.01, 20000, { quick: true, show: is('energyMode', 'direct') }),
       s('energyCase', 'Mức sản lượng để tính', [['p50', 'P50'], ['p90', 'P90']]),
       n('p90Pct', 'P90 so với P50', '%', 50, 100),
@@ -43,13 +44,31 @@
       n('postPct', 'Giá sau khi hết PPA', '% giá cuối', 0, 200)
     ] },
     { id: 'capex', title: 'Vốn đầu tư (chưa VAT)', fields: [
-      s('capexMode', 'Cách nhập', [['unit', 'Suất đầu tư'], ['detail', 'Từng khoản']], { quick: true }),
+      s('capexMode', 'Cách nhập', [['unit', 'Suất đầu tư'], ['detail', 'Từng khoản'], ['build', 'Khối lượng và đơn giá']], { quick: true }),
       n('capexUnit', 'Suất đầu tư, chưa lãi vay xây dựng', 'tỷ đồng/MWp', 1, 100, { quick: true, show: is('capexMode', 'unit'), hint: 'App tạm chia: xây dựng 20%, thiết bị 70%, quản lý 5%, dự phòng 5%.' }),
       n('cLand', 'Bồi thường, hỗ trợ', 'tỷ đồng', 0, 100000, { quick: true, show: is('capexMode', 'detail') }),
       n('cCivil', 'Xây dựng', 'tỷ đồng', 0, 100000, { quick: true, show: is('capexMode', 'detail') }),
       n('cEquip', 'Thiết bị', 'tỷ đồng', 0, 100000, { quick: true, show: is('capexMode', 'detail') }),
       n('cSoft', 'Quản lý, tư vấn, khác', 'tỷ đồng', 0, 100000, { quick: true, show: is('capexMode', 'detail') }),
       n('cCont', 'Dự phòng', 'tỷ đồng', 0, 100000, { quick: true, show: is('capexMode', 'detail') }),
+      n('uPv', 'Tấm pin', 'tỷ đồng/MWp', 0, 50, { quick: true, show: is('capexMode', 'build'), hint: 'Đơn giá có sẵn là số giả định. Thay bằng báo giá.' }),
+      n('uInv', 'Inverter, trạm hợp bộ', 'tỷ đồng/MWac', 0, 50, { quick: true, show: is('capexMode', 'build') }),
+      n('uMount', 'Khung đỡ hoặc phao, neo', 'tỷ đồng/MWp', 0, 50, { quick: true, show: is('capexMode', 'build') }),
+      n('uElec', 'Cáp, điện, điều khiển, PCCC', 'tỷ đồng/MWp', 0, 50, { quick: true, show: is('capexMode', 'build') }),
+      n('uBess', 'Pin lưu trữ', 'tỷ đồng/MWh', 0, 50, { quick: true, show: p => p.capexMode === 'build' && p.bess === 'yes' }),
+      n('instPct', 'Vận chuyển, lắp đặt, thí nghiệm', '% thiết bị', 0, 100, { quick: true, show: is('capexMode', 'build') }),
+      n('uSub', 'Trạm biến áp, ngăn lộ', 'tỷ đồng', 0, 10000, { quick: true, show: is('capexMode', 'build') }),
+      n('lineKm', 'Đường dây đấu nối', 'km', 0, 500, { quick: true, show: is('capexMode', 'build') }),
+      n('uLine', 'Đơn giá đường dây', 'tỷ đồng/km', 0, 500, { quick: true, show: is('capexMode', 'build') }),
+      n('uCivil', 'Móng, đường, nhà điều hành', 'tỷ đồng/MWp', 0, 50, { quick: true, show: is('capexMode', 'build') }),
+      n('landHa', 'Diện tích bồi thường', 'ha', 0, 10000, { quick: true, show: is('capexMode', 'build') }),
+      n('uLand', 'Đơn giá bồi thường', 'tỷ đồng/ha', 0, 500, { quick: true, show: is('capexMode', 'build') }),
+      n('pmPct', 'Quản lý dự án', '% XD+TB', 0, 20, { show: is('capexMode', 'build') }),
+      n('tvPct', 'Tư vấn, khảo sát', '% XD+TB', 0, 20, { show: is('capexMode', 'build') }),
+      n('carPct', 'Bảo hiểm khi xây dựng', '% XD+TB', 0, 10, { show: is('capexMode', 'build') }),
+      n('miscPct', 'Chi phí khác', '% XD+TB', 0, 20, { show: is('capexMode', 'build') }),
+      n('contVolPct', 'Dự phòng khối lượng', '% chi phí', 0, 50, { show: is('capexMode', 'build') }),
+      n('contEscPct', 'Dự phòng trượt giá', '%/năm', 0, 20, { show: is('capexMode', 'build'), hint: 'Tính từ năm gốc của đơn giá đến năm giải ngân.' }),
       n('conYears', 'Số năm xây dựng', 'năm', 1, 3, { int: true }),
       n('con1', 'Giải ngân năm thứ 1', '%', 0, 100, { show: p => p.conYears > 1 }),
       n('con2', 'Giải ngân năm thứ 2', '%', 0, 100, { show: p => p.conYears > 1 }),
@@ -63,7 +82,8 @@
       n('rate', 'Lãi suất', '%/năm', 0, 30, { quick: true }),
       n('tenor', 'Thời gian trả nợ sau vận hành', 'năm', 1, 30, { quick: true, int: true }),
       n('grace', 'Trong đó ân hạn gốc', 'năm', 0, 10, { int: true }),
-      s('repay', 'Cách trả', [['equal', 'Gốc đều'], ['annuity', 'Gốc và lãi đều']]),
+      s('repay', 'Cách trả', [['equal', 'Gốc đều'], ['annuity', 'Gốc và lãi đều'], ['step', 'Gốc tăng dần']]),
+      n('stepPct', 'Gốc năm đầu so với bình quân', '%', 10, 100, { show: is('repay', 'step'), hint: 'Gốc tăng đều mỗi năm, nhẹ hơn cho các năm đầu.' }),
       s('payFreq', 'Số kỳ trả mỗi năm', [[1, '1'], [2, '2'], [4, '4']])
     ] },
     { id: 'opex', title: 'Chi phí vận hành', fields: [
@@ -71,8 +91,14 @@
       n('omEsc', 'Trượt chi phí O&M', '%/năm', 0, 15),
       n('omY1', 'O&M năm đầu so với bình thường', '%', 0, 100, { hint: 'Dưới 100% nếu năm đầu còn bảo hành.' }),
       n('costBase', 'Năm gốc của đơn giá', 'năm', 2015, 2060, { int: true }),
-      n('insPct', 'Bảo hiểm tài sản', '% XD+TB/năm', 0, 5),
-      n('lease', 'Thuê đất hoặc mặt nước', 'tỷ đồng/năm', 0, 10000, { quick: true }),
+      s('insMode', 'Cơ sở tính bảo hiểm tài sản', [['fixed', 'Giá trị XD+TB'], ['net', 'Giá trị còn lại']]),
+      n('insPct', 'Bảo hiểm tài sản', '%/năm', 0, 5),
+      s('leaseMode', 'Cách nhập tiền thuê đất, mặt nước', [['total', 'Tổng tiền mỗi năm'], ['area', 'Diện tích và đơn giá']], { quick: true }),
+      n('lease', 'Thuê đất hoặc mặt nước', 'tỷ đồng/năm', 0, 10000, { quick: true, show: is('leaseMode', 'total') }),
+      n('leaseHa', 'Diện tích thuê', 'ha', 0, 20000, { quick: true, show: is('leaseMode', 'area') }),
+      n('leaseRate', 'Đơn giá thuê', 'triệu đồng/ha/năm', 0, 10000, { quick: true, show: is('leaseMode', 'area'), hint: 'Thay bằng đơn giá của địa phương.' }),
+      n('leaseCutPct', 'Giảm tiền thuê những năm đầu', '%', 0, 100, { show: is('leaseMode', 'area') }),
+      n('leaseCutYears', 'Số năm được giảm', 'năm', 0, 40, { int: true, show: is('leaseMode', 'area') }),
       n('leaseEsc', 'Trượt tiền thuê', '%/năm', 0, 15),
       n('otherOpex', 'Chi phí khác', 'tỷ đồng/năm', 0, 10000),
       n('invYear', 'Năm vận hành thay inverter', 'năm thứ', 0, 40, { int: true, hint: 'Nhập 0 nếu không thay.' }),
@@ -84,7 +110,11 @@
       n('arDays', 'Số ngày chậm thu tiền điện', 'ngày', 0, 365)
     ] },
     { id: 'tax', title: 'Thuế và khấu hao', fields: [
-      n('depYears', 'Khấu hao', 'năm', 1, 40, { int: true }),
+      s('depMode', 'Cách khấu hao', [['single', 'Một thời hạn'], ['group', 'Tách nhóm tài sản']]),
+      n('depYears', 'Khấu hao', 'năm', 1, 40, { int: true, show: is('depMode', 'single') }),
+      n('depEquip', 'Khấu hao thiết bị', 'năm', 1, 40, { int: true, show: is('depMode', 'group') }),
+      n('depCivil', 'Khấu hao xây dựng', 'năm', 1, 50, { int: true, show: is('depMode', 'group') }),
+      n('depLand', 'Phân bổ bồi thường', 'năm', 1, 50, { int: true, show: is('depMode', 'group') }),
       n('taxPref', 'Thuế suất ưu đãi', '%', 0, 50),
       n('taxPrefYears', 'Số năm ưu đãi', 'năm', 0, 40, { int: true }),
       n('taxStd', 'Thuế suất phổ thông', '%', 0, 50),
@@ -94,7 +124,8 @@
       s('taxBasis', 'Thuế trong IRR dự án', [['levered', 'Đã trừ lãi vay'], ['unlevered', 'Chưa trừ lãi vay']], { hint: 'Chọn “Chưa trừ lãi vay” nếu muốn IRR dự án không phụ thuộc cách vay.' })
     ] },
     { id: 'other', title: 'Chiết khấu và tỷ giá', fields: [
-      n('discProj', 'Chiết khấu dự án', '%', 0, 50),
+      s('discMode', 'Chiết khấu dự án', [['manual', 'Nhập tay'], ['wacc', 'Tính từ cơ cấu vốn (WACC)']]),
+      n('discProj', 'Mức chiết khấu dự án', '%', 0, 50, { show: is('discMode', 'manual') }),
       n('discEq', 'Chiết khấu vốn chủ', '%', 0, 50),
       n('fx', 'Tỷ giá', 'đ/USD', 10000, 100000, { quick: true })
     ] },
@@ -131,14 +162,16 @@
     const p = Object.assign({}, defaults), bad = [], missing = [];
     for (const f of ALL) {
       const v = src ? src[f.key] : undefined;
-      if (v === undefined || v === null || v === '') { if (f.key !== 'name') missing.push(f.label); continue; }
+      if (v === undefined || v === null || v === '') { if (f.key !== 'name') missing.push(f); continue; }
       if (f.text) p[f.key] = String(v).slice(0, 80);
       else if (f.options) {
         const o = f.options.find(x => String(x[0]) === String(v) || x[1].toLowerCase() === String(v).trim().toLowerCase());
         if (o) p[f.key] = o[0]; else bad.push(f.label);
       } else { const x = parseNumber(v, f); if (x === null) bad.push(f.label); else p[f.key] = x; }
     }
-    return { project: p, bad, missing };
+    // File lưu từ bản cũ chưa có ô chọn cách tính: giữ cách cũ, không báo thiếu
+    const isMode = f => /Mode$/.test(f.key);
+    return { project: p, bad, missing: missing.filter(f => !isMode(f) && (!f.show || f.show(p))).map(f => f.label) };
   }
   return { GROUPS, ALL, BY, parseNumber, sanitize };
 });

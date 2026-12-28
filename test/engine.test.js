@@ -34,3 +34,29 @@ test('danh mục ô nhập khớp với lõi tính, mặc định hợp lệ', (
   assert.deepStrictEqual(F.ALL.map(f => f.key).sort(), Object.keys(E.DEFAULTS).sort());
   assert.deepStrictEqual(F.sanitize(E.DEFAULTS, E.DEFAULTS).bad, []);
 });
+test('dựng vốn từ khối lượng và đơn giá: tính tay', () => {
+  const p = D({ capexMode: 'build', bess: 'no', mwp: 10, mwac: 8, uPv: 3, uInv: 1, uMount: 2, uElec: 1, instPct: 10, uSub: 4.2, uCivil: 1, lineKm: 2, uLine: 5, landHa: 2, uLand: 0.5,
+    pmPct: 1, tvPct: 2, carPct: 1, miscPct: 1, contVolPct: 10, contEscPct: 10, costBase: 2026, cod: 2029, conYears: 2, con1: 50, con2: 50 });
+  const c = E.capex(p, 1); // thiết bị (30+8+20+10)*1,1+4,2 = 79; xây dựng 20; bồi thường 1; mềm 5% của 99
+  near(c.equip, 79); near(c.civil, 20); near(c.land, 1); near(c.soft, 4.95);
+  near(c.cont, 10.495 + 104.95 * 0.5 * 0.1 + 104.95 * 0.5 * 0.21);
+});
+test('sản lượng từ hệ số công suất, tiền thuê theo diện tích', () => {
+  near(E.firstYearEnergy(D({ energyMode: 'cf', mwac: 50, cfPct: 20 })), 87.6);
+  const p = D({ leaseMode: 'area', leaseHa: 100, leaseRate: 7.5, leaseCutPct: 50, leaseCutYears: 12 });
+  near(E.leaseAt(p, 12), 0.375); near(E.leaseAt(p, 13), 0.75);
+});
+test('gốc tăng dần trả hết nợ, khấu hao tách nhóm bằng tổng vốn', () => {
+  const r = E.run(D({ repay: 'step', stepPct: 60, grace: 1, depMode: 'group', invYear: 0, bessYear: 0 }));
+  near(r.rows.reduce((s, x) => s + x.principal, 0), r.debt); near(r.rows.reduce((s, x) => s + x.dep, 0), r.total);
+  near(r.rows[1].principal / (r.debt / 9), 0.6); near(r.rows[9].principal / (r.debt / 9), 1.4);
+});
+test('chiết khấu bình quân gia quyền', () => {
+  const p = D({ discMode: 'wacc', debtPct: 0, discEq: 12 }); near(E.projectDiscount(p), 12);
+  near(E.averageTaxRate(D({ life: 25 })), (9 * 0.05 + 2 * 0.1 + 10 * 0.2) / 25);
+});
+test('file lưu từ bản cũ vẫn nạp được, không báo thiếu ô mới', () => {
+  const old = Object.assign({}, E.DEFAULTS); for (const f of F.ALL) if (/Mode$/.test(f.key) && !['energyMode', 'priceMode', 'capexMode', 'vatMode'].includes(f.key)) delete old[f.key];
+  delete old.uPv; delete old.cfPct; delete old.stepPct;
+  assert.deepStrictEqual(F.sanitize(old, E.DEFAULTS).missing, []);
+});

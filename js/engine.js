@@ -49,13 +49,56 @@
     if (p.capexMode === 'unit') {
       const t = p.capexUnit * p.mwp;
       c = { land: 0, civil: t * 0.20, equip: t * 0.70, soft: t * 0.05, cont: t * 0.05 };
+    } else if (p.capexMode === 'build') {
+      c = buildUp(p).groups;
     } else c = { land: p.cLand, civil: p.cCivil, equip: p.cEquip, soft: p.cSoft, cont: p.cCont };
     for (const k in c) c[k] *= cx;
     c.base = c.land + c.civil + c.equip + c.soft + c.cont;
     return c;
   }
 
+  /* Tỷ lệ giải ngân từng năm, tự quy về tổng bằng 1. */
+  function spendShares(p) {
+    const nc = Math.round(p.conYears), raw = [p.con1, p.con2, p.con3].slice(0, nc), sum = raw.reduce((s, x) => s + x, 0);
+    return nc === 1 ? [1] : raw.map(x => sum > 0 ? x / sum : 1 / nc);
+  }
+
+  /* Dựng vốn đầu tư từ khối lượng nhân đơn giá, rồi cộng quản lý, tư vấn, bảo hiểm và hai phần dự phòng:
+     khối lượng phát sinh (tỷ lệ) và trượt giá (theo tiến độ giải ngân, tính từ năm gốc của đơn giá). */
+  function buildUp(p) {
+    const pv = p.uPv * p.mwp, inv = p.uInv * p.mwac, mount = p.uMount * p.mwp, elec = p.uElec * p.mwp;
+    const bess = p.bess === 'yes' ? p.uBess * p.bessMwh : 0, supply = pv + inv + mount + elec + bess;
+    const install = supply * p.instPct / 100, equip = supply + install + p.uSub;
+    const works = p.uCivil * p.mwp, line = p.lineKm * p.uLine, civil = works + line, land = p.landHa * p.uLand;
+    const pm = p.pmPct / 100 * (civil + equip), advice = p.tvPct / 100 * (civil + equip), car = p.carPct / 100 * (civil + equip), misc = p.miscPct / 100 * (civil + equip);
+    const soft = pm + advice + car + misc, before = land + civil + equip + soft;
+    const contVol = p.contVolPct / 100 * before, nc = Math.round(p.conYears);
+    const contEsc = spendShares(p).reduce((s, x, i) => s + before * x * (Math.pow(1 + p.contEscPct / 100, Math.max(0, p.cod - nc + i - p.costBase)) - 1), 0);
+    return { pv, inv, mount, elec, bess, install, sub: p.uSub, works, line, pm, advice, car, misc, contVol, contEsc, groups: { land, civil, equip, soft, cont: contVol + contEsc } };
+  }
+
+  /* Tiền thuê đất, mặt nước năm vận hành y, tỷ đồng. */
+  function leaseAt(p, y) {
+    const base = p.leaseMode === 'area' ? p.leaseHa * p.leaseRate / 1000 * (y <= p.leaseCutYears ? 1 - p.leaseCutPct / 100 : 1) : p.lease;
+    return base * Math.pow(1 + p.leaseEsc / 100, y - 1);
+  }
+
+  /* Thuế suất bình quân cả đời dự án theo lịch ưu đãi, coi như miễn giảm bắt đầu từ năm đầu. */
+  function averageTaxRate(p) {
+    let s = 0;
+    for (let y = 1; y <= p.life; y++) s += (y <= p.taxPrefYears ? p.taxPref : p.taxStd) / 100 * (y <= p.taxFree ? 0 : y <= p.taxFree + p.taxHalf ? 0.5 : 1);
+    return s / p.life;
+  }
+
+  /* Chiết khấu dự án, %: nhập tay hoặc bình quân gia quyền giữa vốn chủ và lãi vay sau thuế (WACC). */
+  function projectDiscount(p) {
+    if (p.discMode !== 'wacc') return p.discProj;
+    const g = p.debtPct / 100;
+    return (1 - g) * p.discEq + g * p.rate * (1 - averageTaxRate(p));
+  }
+
   function firstYearEnergy(p) {
+    if (p.energyMode === 'cf') return 8.76 * p.mwac * p.cfPct / 100;
     if (p.energyMode === 'direct') return p.energyNet;
     return p.yieldP50 * p.mwp / 1000 * (1 - p.lossPct / 100);
   }
@@ -84,8 +127,7 @@
     const c = capex(p, a.cx);
 
     // Xây dựng: giải ngân, lãi vay nhập gốc
-    let spend = [p.con1, p.con2, p.con3].slice(0, nc), sum = spend.reduce((s, x) => s + x, 0);
-    spend = nc === 1 ? [1] : spend.map(x => sum > 0 ? x / sum : 1 / nc);
+    const spend = spendShares(p);
     let debt = 0, idc = 0;
     const proj = [], eq = [];
     for (const s of spend) {
@@ -105,6 +147,16 @@
     const f = Math.round(p.payFreq), grace = Math.min(p.grace, p.tenor - 1), nPay = (p.tenor - grace) * f, rp = r / f;
     const annuity = rp > 0 ? debt0 * rp / (1 - Math.pow(1 + rp, -nPay)) : debt0 / nPay;
 
+    // Gốc tăng dần đều từ stepPct đến (200 - stepPct) phần trăm mức bình quân
+    const nStep = p.tenor - grace, stepAt = k => nStep === 1 ? 1 : p.stepPct / 100 + (2 - 2 * p.stepPct / 100) * (k - 1) / (nStep - 1);
+
+    // Khấu hao: một thời hạn, hoặc tách thiết bị, xây dựng, bồi thường. Chi phí chung chia theo giá trị thiết bị và xây dựng.
+    const direct = c.equip + c.civil, shared = c.soft + c.cont + idc, equipShare = direct > 0 ? c.equip / direct : 0.5;
+    const assets = p.depMode === 'group'
+      ? [[c.equip + shared * equipShare, p.depEquip], [c.civil + shared * (1 - equipShare), p.depCivil], [c.land, p.depLand]]
+      : [[total, p.depYears]];
+    let book = total;
+
     const rows = [], taxLevered = taxer(p), taxUnlevered = taxer(p);
     let bal = debt0, ar = 0, cumEq = eq.reduce((s, x) => s + x, 0);
     const invAt = y => p.invYear > 0 && y === p.invYear, bessAt = y => p.bess === 'yes' && p.bessYear > 0 && y === p.bessYear;
@@ -120,18 +172,19 @@
       const price = y <= p.ppaYears ? priceAt(y) : priceAt(p.ppaYears) * p.postPct / 100;
       const revenue = energy * price / 1000;
       const om = a.ox * p.omPct / 100 * (c.civil + c.equip) * Math.pow(1 + p.omEsc / 100, p.cod + y - 1 - p.costBase) * (y === 1 ? p.omY1 / 100 : 1);
-      const other = a.ox * (p.insPct / 100 * (c.civil + c.equip) + p.lease * Math.pow(1 + p.leaseEsc / 100, y - 1) + p.otherOpex);
+      const other = a.ox * (p.insPct / 100 * (p.insMode === 'net' ? book : c.civil + c.equip) + leaseAt(p, y) + p.otherOpex);
       const decom = y === N ? p.decom : 0;
 
       let interest = 0, principal = 0;
       const opening = bal;
       if (y <= p.tenor) for (let k = 0; k < f; k++) {
-        const i = bal * rp, pr = y <= grace ? 0 : p.repay === 'annuity' ? annuity - i : debt0 / nPay;
+        const i = bal * rp, pr = y <= grace ? 0 : p.repay === 'annuity' ? annuity - i : p.repay === 'step' ? debt0 / nPay * stepAt(y - grace) : debt0 / nPay;
         interest += i; principal += pr; bal -= pr;
       }
       if (Math.abs(bal) < 1e-9) bal = 0;
 
-      let dep = y <= p.depYears ? total / p.depYears : 0;
+      let dep = assets.reduce((s, [v, n]) => s + (y <= n ? v / n : 0), 0);
+      book = Math.max(0, book - dep);
       if (invCost && invLife > 0 && y > p.invYear && y <= p.invYear + invLife) dep += invCost / invLife;
       if (bessCost && bessLife > 0 && y > p.bessYear) dep += bessCost / bessLife;
 
@@ -151,7 +204,7 @@
       rows.push({ y, year: p.cod + y - 1, energy, price, revenue, om, other, decom, ebitda: revenue - om - other - decom, dep, interest, pbt, taxable, taxRate, tax, dWc, cfads, opening, principal, service, dscr: service > 1e-9 ? cfads / service : null, replace, cfProj, cfEq, cumEq });
     }
 
-    const wp = p.discProj / 100, we = p.discEq / 100;
+    const discProj = projectDiscount(p), wp = discProj / 100, we = p.discEq / 100;
     const lag = nc - 1; // năm vận hành y nằm ở vị trí lag + y của dòng tiền
     const pv = (key) => rows.reduce((s, x) => s + key(x) / Math.pow(1 + wp, lag + x.y), 0);
     const pvCapex = spend.reduce((s, x, i) => s + c.base * x / Math.pow(1 + wp, i), 0);
@@ -160,7 +213,7 @@
     const short = rows.filter(x => x.cfEq < 0);
     return {
       capex: c, idc, total, debt: debt0, equity: total - debt0, vat, e1, omPrice, invCost, bessCost, rows, proj, eq, spend,
-      firstYear: p.cod - nc,
+      firstYear: p.cod - nc, discProj,
       irrProj: irr(proj), irrEq: irr(eq), npvProj: npv(wp, proj), npvEq: npv(we, eq),
       dscrMin: d.length ? Math.min(...d) : null, dscrAvg: d.length ? d.reduce((s, x) => s + x, 0) / d.length : null,
       llcr: debt0 > 0 ? pvDebt / debt0 : null,
@@ -206,8 +259,12 @@
     invYear: 10, invPct: 8, invEsc: 1, bessYear: 13, bessUnit: 3.9, decom: 0, arDays: 0,
     depYears: 25, taxPref: 10, taxPrefYears: 15, taxStd: 20, taxFree: 4, taxHalf: 9, lossYears: 5, taxBasis: 'levered',
     discProj: 9, discEq: 12, fx: 26400,
+    cfPct: 19.5, uPv: 3.2, uInv: 1.3, uMount: 3, uElec: 0.9, uBess: 4.5, instPct: 6, uSub: 45, uCivil: 1.2, lineKm: 5, uLine: 8, landHa: 0, uLand: 0,
+    pmPct: 1.5, tvPct: 3, carPct: 0.3, miscPct: 0.5, contVolPct: 5, contEscPct: 2, stepPct: 60,
+    insMode: 'fixed', leaseMode: 'total', leaseHa: 60, leaseRate: 10, leaseCutPct: 0, leaseCutYears: 0,
+    depMode: 'single', depEquip: 15, depCivil: 25, depLand: 20, discMode: 'manual',
     legalPlan: 'na', legalSite: 'na', legalGrid: 'na', legalEnv: 'na', legalPpa: 'na'
   };
 
-  return { CEILING, DEFAULTS, ceilingPrice, npv, irr, run, solve, firstYearEnergy, capex };
+  return { CEILING, DEFAULTS, ceilingPrice, npv, irr, run, solve, firstYearEnergy, capex, buildUp, leaseAt, averageTaxRate, projectDiscount };
 });
